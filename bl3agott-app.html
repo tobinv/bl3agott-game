@@ -1,0 +1,2298 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>BL3AGOTT Breakout</title>
+
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="manifest.json">
+
+    <!-- iOS Specific Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="BL3AGOTT">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+    <!-- Theme Color -->
+    <meta name="theme-color" content="#667eea">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            position: fixed;
+            overscroll-behavior: none;
+            touch-action: none;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            touch-action: none;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Desktop styles */
+        @media (min-width: 768px) {
+            canvas {
+                border: 2px solid #333;
+                max-width: 600px;
+                max-height: 932px;
+                width: auto;
+                height: auto;
+            }
+        }
+
+        #gameContainer {
+            position: relative;
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background: #ff9500;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="ui" style="display: none;">
+            <button id="pauseBtn">Pause</button>
+        </div>
+        <div id="gameOver" style="display: none;">
+            <h1>Game Over!</h1>
+            <p id="finalScore"></p>
+            <button id="restartBtn">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const gameOverDiv = document.getElementById('gameOver');
+        const restartBtn = document.getElementById('restartBtn');
+        const finalScore = document.getElementById('finalScore');
+
+
+        const subBlockImages = [];
+        const imageSources = [
+            'images/edited-image-1764448582617.png',
+            'images/edited-image-1764448608133.png',
+            'images/edited-image-1764448670191.png',
+            'images/edited-image-1764448736427.png'
+        ];
+
+        imageSources.forEach(src => {
+            const img = new Image();
+            img.src = src;
+            subBlockImages.push(img);
+        });
+
+        const paddleImage = new Image();
+        paddleImage.src = 'images/paddle.png';
+
+        const level1Background = new Image();
+        level1Background.src = 'images/snake_back1.png';
+
+        const level2Background = new Image();
+        level2Background.src = 'images/killerEggplant.png';
+        level2Background.onload = function () {
+            console.log('Level 2 background loaded successfully:', level2Background.width, 'x', level2Background.height);
+        };
+        level2Background.onerror = function () {
+            console.error('Failed to load level 2 background image: images/killerEggplant.png');
+        };
+
+        const level3Background = new Image();
+        level3Background.src = 'images/battleBot.png';
+        level3Background.onload = function () {
+            console.log('Level 3 background loaded successfully:', level3Background.width, 'x', level3Background.height);
+        };
+        level3Background.onerror = function () {
+            console.error('Failed to load level 3 background image: images/battleBot.png');
+        };
+
+        const splashImage = new Image();
+        splashImage.src = 'images/BL3AGOTT.png';
+        splashImage.onload = function () {
+            console.log('Splash image loaded successfully');
+        };
+        splashImage.onerror = function () {
+            console.error('Failed to load splash image: images/BL3AGOTT.png');
+        };
+
+        // Canvas dimensions - responsive sizing
+        function getCanvasDimensions() {
+            const isDesktop = window.innerWidth >= 768;
+            if (isDesktop) {
+                // Desktop: use max dimensions
+                return {
+                    width: Math.min(window.innerWidth - 20, 600),
+                    height: Math.min(window.innerHeight - 20, 932)
+                };
+            } else {
+                // Mobile/Tablet: use full viewport
+                return {
+                    width: window.innerWidth,
+                    height: window.innerHeight
+                };
+            }
+        }
+
+        let dimensions = getCanvasDimensions();
+        let WIDTH = dimensions.width;
+        let HEIGHT = dimensions.height;
+        canvas.width = WIDTH;
+        canvas.height = HEIGHT;
+
+        // Game state
+        let gameState = {
+            paddle: { x: WIDTH / 2 - 50, y: HEIGHT - 100, width: 100, height: 15 },
+            ball: { x: WIDTH / 2, y: HEIGHT - 150, vx: 3, vy: -4, radius: 8, baseSpeed: 5 },
+            blocks: [],
+            score: 0,
+            lives: 3,
+            level: 1,
+            paused: false,
+            gameOver: false,
+            countdown: 3,
+            countdownActive: true,
+            countdownStartTime: Date.now(),
+            blockAppearProgress: 0,
+            speedBoosted: false,
+            colorTime: 0,
+            winnerScreen: false,
+            winnerStartTime: null,
+            winnerBlocks: [],
+            whiteOverlay: 0,
+            fallingSubBlocks: [],
+            gameOverScreen: false,
+            gameOverStartTime: null,
+            gameOverBlocks: [],
+            blackOverlay: 0,
+            bgOpacityStartTime: Date.now(),
+            bgOpacityDuration: Math.random() * 3000 + 3000, // 3-6 seconds per cycle
+            ballPatternStartTime: Date.now(),
+            ballPatternActive: false,
+            ballPatternOpacity: 0,
+            splashScreen: true,
+            splashScreenStartTime: Date.now(),
+            splashRotation: 0
+        };
+
+        // Create blocks for different levels
+        function createBlocks(level) {
+            const blocks = [];
+            const cols = 3;
+            const rows = 3;
+            const spacing = 10;
+
+            // Calculate block size to fit width with spacing
+            // Total width = (cols * blockWidth) + ((cols + 1) * spacing)
+            // blockWidth = (WIDTH - (cols + 1) * spacing) / cols
+            // We use (cols - 1) * spacing if we don't want outer margins, but let's keep margins
+            // Let's use a side margin of 50px to give more room for the ball
+            const sideMargin = 50;
+            const availableWidth = WIDTH - (sideMargin * 2) - ((cols - 1) * spacing);
+            const blockWidth = Math.floor(availableWidth / cols);
+            const blockHeight = blockWidth; // Keep square
+
+            const startY = 120;
+
+            for (let row = 0; row < rows; row++) {
+                for (let col = 0; col < cols; col++) {
+                    const block = {
+                        x: col * (blockWidth + spacing) + sideMargin,
+                        y: row * (blockHeight + spacing) + startY,
+                        width: blockWidth,
+                        height: blockHeight,
+                        hits: 0,
+                        maxHits: 4,
+                        subBlocks: [true, true, true, true], // Track individual sub-blocks
+                        opacity: 0
+                    };
+
+                    if (level === 1) {
+                        // Generate color time offsets for each sub-block to start at different colors
+                        block.subBlockColorOffsets = [
+                            Math.random() * 1000,
+                            Math.random() * 1000,
+                            Math.random() * 1000,
+                            Math.random() * 1000
+                        ];
+                    } else if (level === 2) {
+                        block.color = '#000';
+                    } else if (level === 3) {
+                        block.colorTime = Math.random() * 1000; // Random offset for color animation
+                    }
+
+                    blocks.push(block);
+                }
+            }
+            return blocks;
+        }
+
+        // Create exploding sub-blocks for level 2
+        function createExplodingSubBlocks(block) {
+            const smallBlockWidth = block.width / 2;
+            const smallBlockHeight = block.height / 2;
+
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 2; col++) {
+                    const subBlockIndex = row * 2 + col;
+
+                    // Only create falling blocks for the ones that were hit (turned red)
+                    if (subBlockIndex < block.hits) {
+                        const x = block.x + col * smallBlockWidth;
+                        const y = block.y + row * smallBlockHeight;
+
+                        gameState.fallingSubBlocks.push({
+                            x: x,
+                            y: y,
+                            width: smallBlockWidth,
+                            height: smallBlockHeight,
+                            vx: (Math.random() - 0.5) * 3, // Small horizontal spread
+                            vy: Math.random() * 2 + 1, // Initial downward velocity
+                            color: '#ff3b30',
+                            opacity: 1,
+                            gravity: 0.3,
+                            imageIndex: subBlockIndex
+                        });
+                    }
+                }
+            }
+        }
+
+        // Update falling sub-blocks
+        function updateFallingSubBlocks() {
+            for (let i = gameState.fallingSubBlocks.length - 1; i >= 0; i--) {
+                const block = gameState.fallingSubBlocks[i];
+
+                // Apply gravity
+                block.vy += block.gravity;
+                block.x += block.vx;
+                block.y += block.vy;
+
+                // Fade out slightly
+                block.opacity -= 0.01;
+
+                // Remove if off screen or fully faded
+                if (block.y > HEIGHT || block.opacity <= 0) {
+                    gameState.fallingSubBlocks.splice(i, 1);
+                }
+            }
+        }
+
+        // Draw falling sub-blocks
+        function drawFallingSubBlocks() {
+            gameState.fallingSubBlocks.forEach(block => {
+                ctx.save();
+                ctx.globalAlpha = block.opacity;
+
+                const img = subBlockImages[block.imageIndex];
+                if (img && img.complete && img.width > 0) {
+                    ctx.drawImage(img, block.x, block.y, block.width, block.height);
+                    // Tint red for falling blocks (they are the hit ones)
+                    ctx.fillStyle = 'rgba(255, 59, 48, 0.5)';
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+                } else {
+                    ctx.fillStyle = block.color;
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+                }
+
+                ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(block.x, block.y, block.width, block.height);
+                ctx.restore();
+            });
+        }
+
+        // Get color for level 1 sub-blocks (cycling through rainbow)
+        function getLevel1SubBlockColor(time) {
+            const colors = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#007aff', '#5856d6'];
+            const cycleTime = 500; // 0.5 seconds per color
+            const index = Math.floor((time % (cycleTime * colors.length)) / cycleTime);
+            return colors[index % colors.length];
+        }
+
+        // Get color for level 3 blocks
+        function getLevel3Color(time) {
+            const colors = ['#ff3b30', '#34c759', '#ffcc00', '#007aff', '#ffffff'];
+            const cycleTime = 2000; // 2 seconds per cycle
+            const index = Math.floor((time % (cycleTime * colors.length)) / cycleTime);
+            return colors[index % colors.length];
+        }
+
+        // Create winner screen blocks
+        function createWinnerBlocks() {
+            const blockSize = 12;
+            const blocks = [];
+
+            // Letter patterns using 5x5 grids for each letter
+            const letterY = [
+                [1, 0, 0, 0, 1],
+                [0, 1, 0, 1, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0]
+            ];
+            const letterO = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 1, 1, 0]
+            ];
+            const letterU = [
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 1, 1, 0]
+            ];
+            const letterW = [
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 1, 0, 1],
+                [1, 1, 0, 1, 1],
+                [1, 0, 0, 0, 1]
+            ];
+            const letterI = [
+                [1, 1, 1, 1, 1],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [1, 1, 1, 1, 1]
+            ];
+            const letterN = [
+                [1, 0, 0, 0, 1],
+                [1, 1, 0, 0, 1],
+                [1, 0, 1, 0, 1],
+                [1, 0, 0, 1, 1],
+                [1, 0, 0, 0, 1]
+            ];
+
+            // Two rows: "YOU" on top, "WIN" on bottom
+            const topWord = [
+                { pattern: letterY, color: '#ff3b30' },
+                { pattern: letterO, color: '#ff9500' },
+                { pattern: letterU, color: '#ffcc00' }
+            ];
+
+            const bottomWord = [
+                { pattern: letterW, color: '#34c759' },
+                { pattern: letterI, color: '#007aff' },
+                { pattern: letterN, color: '#5856d6' }
+            ];
+
+            const letterSpacing = 1; // Spacing between letters
+            const lineSpacing = 10; // Spacing between YOU and WIN
+
+            // Calculate dimensions for each word
+            const topWordWidth = topWord.length * 5 * blockSize + (topWord.length - 1) * letterSpacing * blockSize;
+            const bottomWordWidth = bottomWord.length * 5 * blockSize + (bottomWord.length - 1) * letterSpacing * blockSize;
+            const totalHeight = 2 * 5 * blockSize + lineSpacing;
+
+            // Center vertically and horizontally
+            const centerY = HEIGHT / 2;
+            const topWordStartY = centerY - totalHeight / 2;
+            const bottomWordStartY = topWordStartY + 5 * blockSize + lineSpacing;
+
+            // Create blocks for "YOU"
+            const topWordStartX = (WIDTH - topWordWidth) / 2;
+            topWord.forEach((letter, letterIndex) => {
+                const letterX = topWordStartX + letterIndex * (5 * blockSize + letterSpacing * blockSize);
+
+                for (let row = 0; row < 5; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            const finalY = topWordStartY + row * blockSize;
+                            const finalX = letterX + col * blockSize;
+
+                            blocks.push({
+                                x: finalX,
+                                y: -Math.random() * 200 - 50,
+                                vx: 0,
+                                vy: 0,
+                                finalX: finalX,
+                                finalY: finalY,
+                                width: blockSize,
+                                height: blockSize,
+                                color: letter.color,
+                                mass: 20,
+                                settled: false,
+                                dropDelay: letterIndex * 0.3 + Math.random() * 0.4,
+                                hasDropped: false
+                            });
+                        }
+                    }
+                }
+            });
+
+            // Create blocks for "WIN"
+            const bottomWordStartX = (WIDTH - bottomWordWidth) / 2;
+            bottomWord.forEach((letter, letterIndex) => {
+                const letterX = bottomWordStartX + letterIndex * (5 * blockSize + letterSpacing * blockSize);
+
+                for (let row = 0; row < 5; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            const finalY = bottomWordStartY + row * blockSize;
+                            const finalX = letterX + col * blockSize;
+
+                            blocks.push({
+                                x: finalX,
+                                y: -Math.random() * 200 - 50,
+                                vx: 0,
+                                vy: 0,
+                                finalX: finalX,
+                                finalY: finalY,
+                                width: blockSize,
+                                height: blockSize,
+                                color: letter.color,
+                                mass: 20,
+                                settled: false,
+                                dropDelay: (3 + letterIndex) * 0.3 + Math.random() * 0.4,
+                                hasDropped: false
+                            });
+                        }
+                    }
+                }
+            });
+
+            return blocks;
+        }
+
+        // Start winner screen
+        function startWinnerScreen() {
+            gameState.winnerScreen = true;
+            gameState.winnerStartTime = Date.now();
+            gameState.whiteOverlay = 0;
+            gameState.winnerBlocks = createWinnerBlocks();
+
+        }
+
+        // Update winner screen
+        function updateWinnerScreen() {
+            const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+
+            // Fade to white over 3 seconds
+            if (elapsed < 3) {
+                gameState.whiteOverlay = elapsed / 3;
+            } else {
+                gameState.whiteOverlay = 1;
+            }
+
+            // Drop blocks after white fade (3 seconds) over 4 seconds
+            if (elapsed >= 3) {
+                const dropElapsed = elapsed - 3;
+                const gravity = 0.5; // Simulate heavy blocks
+
+                gameState.winnerBlocks.forEach(block => {
+                    // Check if it's time to drop this block
+                    if (!block.hasDropped && dropElapsed >= block.dropDelay) {
+                        block.hasDropped = true;
+                    }
+
+                    if (block.hasDropped && !block.settled) {
+                        // Apply gravity
+                        block.vy += gravity;
+                        block.y += block.vy;
+                        block.x += block.vx;
+
+                        // Check if reached final position
+                        if (block.y >= block.finalY) {
+                            block.y = block.finalY;
+                            block.vy = 0;
+                            block.vx = 0;
+                            block.settled = true;
+                        }
+                    }
+                });
+            }
+        }
+
+        // Draw winner screen
+        function drawWinnerScreen() {
+            const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+
+            // Draw white overlay
+            ctx.fillStyle = `rgba(255, 255, 255, ${gameState.whiteOverlay})`;
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+            // Draw falling/settled blocks
+            gameState.winnerBlocks.forEach(block => {
+                if (block.hasDropped) {
+                    ctx.fillStyle = block.color;
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+
+                    // Add border
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(block.x, block.y, block.width, block.height);
+                }
+            });
+
+            // Draw "PLAY AGAIN" after all blocks have settled (after 7 seconds)
+            if (elapsed > 7) {
+                drawPlayAgainText();
+            }
+
+        }
+
+        // Draw "PLAY AGAIN" text using blocks
+        function drawPlayAgainText() {
+            const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+            const fadeInStart = 7;
+            const fadeInDuration = 1;
+            const opacity = Math.min(1, (elapsed - fadeInStart) / fadeInDuration);
+
+            // Letter patterns
+            const letterP = [
+                [1, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 1, 1, 1, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0]
+            ];
+            const letterL = [
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 0, 0, 0, 0],
+                [1, 1, 1, 1, 1]
+            ];
+            const letterA = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 1, 1, 1, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1]
+            ];
+            const letterY = [
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 0, 1, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0]
+            ];
+            const letterG = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 0],
+                [1, 0, 1, 1, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 1, 1, 0]
+            ];
+            const letterI = [
+                [1, 1, 1, 1, 1],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [0, 0, 1, 0, 0],
+                [1, 1, 1, 1, 1]
+            ];
+            const letterN = [
+                [1, 0, 0, 0, 1],
+                [1, 1, 0, 0, 1],
+                [1, 0, 1, 0, 1],
+                [1, 0, 1, 0, 1],
+                [1, 0, 0, 1, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1]
+            ];
+
+            const blockSize = 2.5; // Half size (was 5)
+            const letterSpacing = blockSize;
+
+            // "PLAY AGAIN" arrangement
+            const word1 = [
+                { pattern: letterP, color: '#007aff' },
+                { pattern: letterL, color: '#34c759' },
+                { pattern: letterA, color: '#007aff' },
+                { pattern: letterY, color: '#34c759' }
+            ];
+
+            const word2 = [
+                { pattern: letterA, color: '#007aff' },
+                { pattern: letterG, color: '#34c759' },
+                { pattern: letterA, color: '#007aff' },
+                { pattern: letterI, color: '#34c759' },
+                { pattern: letterN, color: '#007aff' }
+            ];
+
+            // Calculate dimensions
+            const word1Width = word1.length * 5 * blockSize + (word1.length - 1) * letterSpacing;
+            const word2Width = word2.length * 5 * blockSize + (word2.length - 1) * letterSpacing;
+            const maxWidth = Math.max(word1Width, word2Width);
+            const lineSpacing = 8;
+            const totalHeight = 2 * 7 * blockSize + lineSpacing;
+
+            // Position in bottom quarter of screen
+            const centerY = HEIGHT * 0.75;
+            const word1StartY = centerY - totalHeight / 2;
+            const word2StartY = word1StartY + 7 * blockSize + lineSpacing;
+
+            ctx.save();
+            ctx.globalAlpha = opacity;
+
+            // Draw "PLAY"
+            const word1StartX = (WIDTH - word1Width) / 2;
+            word1.forEach((letter, index) => {
+                const letterX = word1StartX + index * (5 * blockSize + letterSpacing);
+                for (let row = 0; row < 7; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            ctx.fillStyle = letter.color;
+                            ctx.fillRect(
+                                letterX + col * blockSize,
+                                word1StartY + row * blockSize,
+                                blockSize - 1,
+                                blockSize - 1
+                            );
+                        }
+                    }
+                }
+            });
+
+            // Draw "AGAIN"
+            const word2StartX = (WIDTH - word2Width) / 2;
+            word2.forEach((letter, index) => {
+                const letterX = word2StartX + index * (5 * blockSize + letterSpacing);
+                for (let row = 0; row < 7; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            ctx.fillStyle = letter.color;
+                            ctx.fillRect(
+                                letterX + col * blockSize,
+                                word2StartY + row * blockSize,
+                                blockSize - 1,
+                                blockSize - 1
+                            );
+                        }
+                    }
+                }
+            });
+
+            ctx.restore();
+        }
+
+        // Initialize game
+        function initGame() {
+            // Increased height for image, moved up slightly to accommodate
+            gameState.paddle = { x: WIDTH / 2 - 50, y: HEIGHT - 115, width: 100, height: 30 };
+            gameState.ball = { x: WIDTH / 2, y: HEIGHT - 150, vx: 0, vy: 0, radius: 8, baseSpeed: 5 }; // vx/vy set by launchBall
+            launchBall();
+            gameState.blocks = createBlocks(1);
+            gameState.score = 0;
+            gameState.lives = 3;
+            gameState.level = 1;
+            gameState.paused = false;
+            gameState.gameOver = false;
+            gameState.winnerScreen = false; // Reset winner screen flag
+            gameState.gameOverScreen = false;
+            gameState.countdown = 3;
+            gameState.countdownActive = true;
+            gameState.countdownStartTime = Date.now();
+            gameState.blockAppearProgress = 0;
+            gameState.speedBoosted = false;
+            gameOverDiv.style.display = 'none';
+            pauseBtn.textContent = 'Pause';
+        }
+
+        // Start new level
+        function startLevel(level) {
+            gameState.level = level;
+            gameState.blocks = createBlocks(level);
+            gameState.countdown = 3;
+            gameState.countdownActive = true;
+            gameState.countdownStartTime = Date.now();
+            gameState.blockAppearProgress = 0;
+            gameState.speedBoosted = false;
+
+            // Reduce paddle width by 20% for each level after level 1
+            const basePaddleWidth = 100;
+            const paddleWidth = basePaddleWidth * Math.pow(0.8, level - 1);
+            gameState.paddle.width = paddleWidth;
+            // Re-center paddle
+            gameState.paddle.x = WIDTH / 2 - paddleWidth / 2;
+
+            // Reset ball position and speed
+            const speedMultiplier = level === 3 ? 1.5 : 1;
+            gameState.ball.baseSpeed = 5 * speedMultiplier;
+            launchBall();
+
+
+        }
+
+        function launchBall() {
+            const speed = gameState.ball.baseSpeed;
+
+            // Randomly choose left or right side
+            const fromLeft = Math.random() < 0.5;
+
+            // Safe margins from screen edges and blocks
+            const edgeMargin = 10; // Distance from screen edge
+            const blockSideMargin = 50; // Blocks start at x=50
+
+            // Start from top of screen
+            gameState.ball.y = 20; // Just below the top edge
+
+            if (fromLeft) {
+                // Drop from left side, between edge and blocks
+                gameState.ball.x = edgeMargin + Math.random() * (blockSideMargin - edgeMargin - gameState.ball.radius);
+            } else {
+                // Drop from right side, between blocks and edge
+                const rightBlockEdge = WIDTH - blockSideMargin;
+                gameState.ball.x = rightBlockEdge + gameState.ball.radius + Math.random() * (blockSideMargin - edgeMargin - gameState.ball.radius);
+            }
+
+            // Ball moves straight down
+            gameState.ball.vx = 0;
+            gameState.ball.vy = speed;
+        }
+
+        // Draw functions
+        function drawPaddle() {
+            if (paddleImage.complete && paddleImage.width > 0) {
+                ctx.drawImage(paddleImage, gameState.paddle.x, gameState.paddle.y, gameState.paddle.width, gameState.paddle.height);
+            } else {
+                ctx.fillStyle = '#007aff';
+                ctx.fillRect(gameState.paddle.x, gameState.paddle.y, gameState.paddle.width, gameState.paddle.height);
+            }
+        }
+
+        function drawBall() {
+            ctx.fillStyle = '#ff3b30';
+            ctx.beginPath();
+            ctx.arc(gameState.ball.x, gameState.ball.y, gameState.ball.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Draw psychedelic splash screen effect
+        function drawSplashScreen() {
+            const elapsed = (Date.now() - gameState.splashScreenStartTime) / 1000;
+
+            // Animate rotation
+            gameState.splashRotation += 0.02; // Rotation speed
+
+            ctx.save();
+
+            // Draw psychedelic rotating stripes
+            const centerX = WIDTH / 2;
+            const centerY = HEIGHT / 2;
+            const maxRadius = Math.sqrt(WIDTH * WIDTH + HEIGHT * HEIGHT);
+
+            ctx.translate(centerX, centerY);
+            ctx.rotate(gameState.splashRotation);
+
+            // Draw alternating black and white stripes radiating from center
+            const numStripes = 32;
+            const angleStep = (Math.PI * 2) / numStripes;
+
+            for (let i = 0; i < numStripes; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, maxRadius, i * angleStep, (i + 1) * angleStep);
+                ctx.closePath();
+                ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#000000';
+                ctx.fill();
+            }
+
+            ctx.restore();
+
+            // Add 50% black overlay
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+            // Draw Splash Image
+            let textY = HEIGHT * 0.75; // Default position
+
+            if (splashImage.complete && splashImage.width > 0) {
+                // Force scale to 100% of screen width
+                const imgWidth = WIDTH;
+                const scale = WIDTH / splashImage.width;
+                const imgHeight = splashImage.height * scale;
+
+                const imgX = 0;
+                const imgY = 0; // Start at very top
+
+                ctx.drawImage(splashImage, imgX, imgY, imgWidth, imgHeight);
+
+                // Position text 70px from bottom of screen
+                textY = HEIGHT - 70;
+            }
+
+            // Draw "CLICK TO START" text
+            const blockSize = 4;
+            const text = "CLICK TO START";
+
+            // If image didn't load, ensure text is also at bottom
+            if (!splashImage.complete || splashImage.width === 0) {
+                textY = HEIGHT - 70;
+            }
+
+            // Calculate text width for centering
+            const charWidth = 4; // Average width per character including spacing
+            const textWidth = text.length * charWidth * blockSize;
+            const textX = (WIDTH - textWidth) / 2;
+
+            // Pulsing effect
+            const pulseOpacity = 0.5 + Math.sin(elapsed * 3) * 0.5; // Pulse between 0 and 1
+
+            ctx.save();
+            ctx.globalAlpha = pulseOpacity;
+            drawBlockText(text, textX, textY, blockSize, '#ffffff');
+            ctx.restore();
+        }
+
+        function drawBallPattern() {
+            // For Level 3: Draw a solid red rectangle from bottom of blocks to 5px above paddle
+            // For Level 2: Draw a pattern of balls across the screen to camouflage the real ball
+
+            if (gameState.level === 3) {
+                // Calculate the bottom of the blocks area
+                const blockBottomY = 120 + (3 * (gameState.blocks[0]?.height || 0)) + (2 * 10); // startY + rows * height + spacing
+                const paddleTopY = gameState.paddle.y - 5; // 5px above paddle
+
+                ctx.save();
+                ctx.globalAlpha = gameState.ballPatternOpacity;
+                // Slightly darker tint of red than the ball (#ff3b30)
+                ctx.fillStyle = '#cc2e26'; // Darker red
+                ctx.fillRect(0, blockBottomY, WIDTH, paddleTopY - blockBottomY);
+                ctx.restore();
+            } else {
+                // Level 2: Original ball pattern
+                const ballRadius = gameState.ball.radius;
+                const spacing = ballRadius * 2; // Spacing equals diameter so balls touch
+
+                ctx.save();
+                ctx.globalAlpha = gameState.ballPatternOpacity;
+                ctx.fillStyle = '#ff3b30'; // Same color as the real ball
+
+                // Create a dense grid of balls
+                // Start from 0 to cover the whole width
+                for (let x = ballRadius; x < WIDTH; x += spacing) {
+                    for (let y = ballRadius; y < HEIGHT - 150; y += spacing) { // Don't draw in paddle area
+                        ctx.beginPath();
+                        ctx.arc(x, y, ballRadius, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                ctx.restore();
+            }
+        }
+
+        function updateBallPattern() {
+            // Only active in level 2 and 3
+            if ((gameState.level !== 2 && gameState.level !== 3) || gameState.countdownActive) return;
+
+            const now = Date.now();
+            const elapsed = (now - gameState.ballPatternStartTime) / 1000; // in seconds
+
+            // Level 3: 100% opacity for 3s, then fade out over 3s
+            if (gameState.level === 3) {
+                // Cycle: 4 seconds wait, 3 seconds full opacity, 3 seconds fade out = 10 seconds total
+                const cycleTime = 10;
+                const timeInCycle = elapsed % cycleTime;
+
+                if (timeInCycle < 4) {
+                    // Waiting period (0-4 seconds)
+                    gameState.ballPatternActive = false;
+                    gameState.ballPatternOpacity = 0;
+                } else if (timeInCycle < 7) {
+                    // Full opacity period (4-7 seconds = 3 seconds at 100%)
+                    gameState.ballPatternActive = true;
+                    gameState.ballPatternOpacity = 1.0; // Full opacity to hide the ball
+                } else {
+                    // Fade out period (7-10 seconds = 3 seconds fade)
+                    gameState.ballPatternActive = true;
+                    const fadeProgress = (timeInCycle - 7) / 3; // 0 to 1 over 3 seconds
+                    gameState.ballPatternOpacity = 1.0 * (1 - fadeProgress);
+                }
+            } else {
+                // Level 2: Add 5 second delay before pattern starts (after countdown ends)
+                const delayBeforeStart = 5;
+                if (elapsed < delayBeforeStart) {
+                    gameState.ballPatternActive = false;
+                    gameState.ballPatternOpacity = 0;
+                    return;
+                }
+
+                // Cycle: 5 seconds wait, 4 seconds visible, 1 second fade out = 10 seconds total
+                const cycleTime = 10;
+                const timeInCycle = (elapsed - delayBeforeStart) % cycleTime;
+
+                if (timeInCycle < 5) {
+                    // Waiting period (0-5 seconds)
+                    gameState.ballPatternActive = false;
+                    gameState.ballPatternOpacity = 0;
+                } else if (timeInCycle < 9) {
+                    // Visible period (5-9 seconds = 4 seconds visible)
+                    gameState.ballPatternActive = true;
+                    gameState.ballPatternOpacity = 0.6; // Semi-transparent to not completely hide the ball
+                } else {
+                    // Fade out period (9-10 seconds = 1 second fade)
+                    gameState.ballPatternActive = true;
+                    const fadeProgress = (timeInCycle - 9) / 1; // 0 to 1
+                    gameState.ballPatternOpacity = 0.6 * (1 - fadeProgress);
+                }
+            }
+        }
+
+        function drawBlocks() {
+            gameState.blocks.forEach(block => {
+                const smallBlockWidth = block.width / 2;
+                const smallBlockHeight = block.height / 2;
+
+                // Draw 4 sub-blocks
+                for (let row = 0; row < 2; row++) {
+                    for (let col = 0; col < 2; col++) {
+                        const subBlockIndex = row * 2 + col;
+
+                        // Skip if sub-block is destroyed (level 3)
+                        if (!block.subBlocks[subBlockIndex]) continue;
+
+                        const x = block.x + col * smallBlockWidth;
+                        const y = block.y + row * smallBlockHeight;
+                        const w = smallBlockWidth;
+                        const h = smallBlockHeight;
+
+                        ctx.save();
+                        ctx.globalAlpha = block.opacity;
+
+                        // Draw specific image for this sub-block
+                        const img = subBlockImages[subBlockIndex];
+                        if (img && img.complete && img.width > 0) {
+                            ctx.drawImage(img, x, y, w, h);
+                        } else {
+                            // Fallback if image not loaded
+                            ctx.fillStyle = '#ccc';
+                            ctx.fillRect(x, y, w, h);
+                        }
+
+                        // Determine color overlay based on level
+                        if (gameState.level === 1) {
+                            if (subBlockIndex < block.hits) {
+                                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'; // Darken hit blocks
+                                ctx.fillRect(x, y, w, h);
+                            } else {
+                                // Cycling color for each sub-block with unique offset
+                                // Use 'overlay' or 'color' blend mode if supported, or just low opacity
+                                ctx.globalCompositeOperation = 'source-atop';
+                                ctx.fillStyle = getLevel1SubBlockColor(Date.now() + block.subBlockColorOffsets[subBlockIndex]);
+                                ctx.globalAlpha = block.opacity * 0.3; // Subtle tint
+                                ctx.fillRect(x, y, w, h);
+                            }
+                        } else if (gameState.level === 2) {
+                            if (subBlockIndex < block.hits) {
+                                ctx.fillStyle = 'rgba(255, 59, 48, 0.6)'; // Red tint for hit blocks
+                                ctx.fillRect(x, y, w, h);
+                            } else {
+                                // Normal block, no tint needed as image is the look
+                            }
+                        } else if (gameState.level === 3) {
+                            ctx.globalCompositeOperation = 'source-atop';
+                            ctx.fillStyle = getLevel3Color(Date.now() + block.colorTime);
+                            ctx.globalAlpha = block.opacity * 0.3;
+                            ctx.fillRect(x, y, w, h);
+                        }
+
+                        // Draw thin border between sub-blocks
+                        ctx.globalCompositeOperation = 'source-over';
+                        ctx.globalAlpha = block.opacity;
+                        ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+                        ctx.lineWidth = 1;
+                        ctx.strokeRect(x, y, w, h);
+
+                        ctx.restore();
+                    }
+                }
+            });
+        }
+
+        // Helper to draw block text
+        function drawBlockText(text, startX, startY, size, color) {
+            const patterns = {
+                '0': [[1, 1, 1], [1, 0, 1], [1, 0, 1], [1, 0, 1], [1, 1, 1]],
+                '1': [[0, 1, 0], [1, 1, 0], [0, 1, 0], [0, 1, 0], [1, 1, 1]],
+                '2': [[1, 1, 1], [0, 0, 1], [1, 1, 1], [1, 0, 0], [1, 1, 1]],
+                '3': [[1, 1, 1], [0, 0, 1], [1, 1, 1], [0, 0, 1], [1, 1, 1]],
+                '4': [[1, 0, 1], [1, 0, 1], [1, 1, 1], [0, 0, 1], [0, 0, 1]],
+                '5': [[1, 1, 1], [1, 0, 0], [1, 1, 1], [0, 0, 1], [1, 1, 1]],
+                '6': [[1, 1, 1], [1, 0, 0], [1, 1, 1], [1, 0, 1], [1, 1, 1]],
+                '7': [[1, 1, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1]],
+                '8': [[1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 0, 1], [1, 1, 1]],
+                '9': [[1, 1, 1], [1, 0, 1], [1, 1, 1], [0, 0, 1], [1, 1, 1]],
+                'S': [[1, 1, 1], [1, 0, 0], [1, 1, 1], [0, 0, 1], [1, 1, 1]],
+                'C': [[1, 1, 1], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 1]],
+                'O': [[1, 1, 1], [1, 0, 1], [1, 0, 1], [1, 0, 1], [1, 1, 1]],
+                'R': [[1, 1, 1], [1, 0, 1], [1, 1, 0], [1, 0, 1], [1, 0, 1]],
+                'E': [[1, 1, 1], [1, 0, 0], [1, 1, 1], [1, 0, 0], [1, 1, 1]],
+                'L': [[1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 1]],
+                'I': [[1, 1, 1], [0, 1, 0], [0, 1, 0], [0, 1, 0], [1, 1, 1]],
+                'V': [[1, 0, 1], [1, 0, 1], [1, 0, 1], [1, 0, 1], [0, 1, 0]],
+                'P': [[1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 0, 0], [1, 0, 0]],
+                'A': [[1, 1, 1], [1, 0, 1], [1, 1, 1], [1, 0, 1], [1, 0, 1]],
+                'U': [[1, 0, 1], [1, 0, 1], [1, 0, 1], [1, 0, 1], [1, 1, 1]],
+                'M': [[1, 0, 1], [1, 1, 1], [1, 0, 1], [1, 0, 1], [1, 0, 1]],
+                'Y': [[1, 0, 1], [1, 0, 1], [0, 1, 0], [0, 1, 0], [0, 1, 0]],
+                'K': [[1, 0, 1], [1, 0, 1], [1, 1, 0], [1, 0, 1], [1, 0, 1]],
+                'T': [[1, 1, 1], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]],
+                'G': [[0, 1, 1], [1, 0, 0], [1, 0, 1], [1, 0, 1], [0, 1, 1]],
+                'N': [[1, 0, 1], [1, 1, 1], [1, 1, 1], [1, 0, 1], [1, 0, 1]],
+                ':': [[0], [1], [0], [1], [0]],
+                ' ': [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+            };
+
+            let currentX = startX;
+            const letterSpacing = size;
+
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i].toUpperCase();
+                const pattern = patterns[char] || patterns[' '];
+                const charWidth = pattern[0].length;
+                const charHeight = pattern.length;
+
+                for (let r = 0; r < charHeight; r++) {
+                    for (let c = 0; c < charWidth; c++) {
+                        if (pattern[r][c]) {
+                            ctx.fillStyle = color;
+                            ctx.fillRect(currentX + c * size, startY + r * size, size, size);
+                        }
+                    }
+                }
+                currentX += (charWidth * size) + letterSpacing;
+            }
+            return currentX; // Return end X position
+        }
+
+        function drawUI() {
+            // Fade out during winner screen
+            let uiOpacity = 1;
+            if (gameState.winnerScreen) {
+                const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+                uiOpacity = Math.max(0, 1 - elapsed / 3);
+            }
+
+            if (uiOpacity <= 0) return;
+
+            ctx.save();
+            ctx.globalAlpha = uiOpacity;
+
+            // Block size for UI text (reduced from 4 to 3 to prevent overlap)
+            const uiBlockSize = 3;
+            const bottomY = HEIGHT - 30;
+            const textColor = '#fff';
+
+            // Draw SCORE
+            drawBlockText(`SCORE:${gameState.score}`, 20, bottomY, uiBlockSize, textColor);
+
+            // Draw LIVES as hearts
+            // Heart pattern (5x5 grid)
+            const heartPattern = [
+                [0, 1, 0, 1, 0],
+                [1, 1, 1, 1, 1],
+                [1, 1, 1, 1, 1],
+                [0, 1, 1, 1, 0],
+                [0, 0, 1, 0, 0]
+            ];
+
+            // Calculate total width for centering
+            const heartWidth = 5 * uiBlockSize;
+            const heartSpacing = uiBlockSize * 2;
+            const totalHeartsWidth = (heartWidth * gameState.lives) + (heartSpacing * (gameState.lives - 1));
+            const heartsStartX = (WIDTH - totalHeartsWidth) / 2;
+
+            // Draw each heart
+            for (let h = 0; h < gameState.lives; h++) {
+                const heartX = heartsStartX + h * (heartWidth + heartSpacing);
+                for (let r = 0; r < heartPattern.length; r++) {
+                    for (let c = 0; c < heartPattern[r].length; c++) {
+                        if (heartPattern[r][c]) {
+                            ctx.fillStyle = textColor;
+                            ctx.fillRect(heartX + c * uiBlockSize, bottomY + r * uiBlockSize, uiBlockSize, uiBlockSize);
+                        }
+                    }
+                }
+            }
+
+            // Draw PAUSE (only show when ball is falling, not during countdown)
+            if (!gameState.countdownActive) {
+                const pauseText = gameState.paused ? "RESUME" : "PAUSE";
+                // Align right
+                drawBlockText(pauseText, WIDTH - 80, bottomY, uiBlockSize, textColor);
+            }
+
+            ctx.restore();
+        }
+
+        function drawCountdown() {
+            const elapsed = (Date.now() - gameState.countdownStartTime) / 1000;
+
+            // Digit patterns (7x9 grid for better appearance)
+            const digit1 = [
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 1, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [0, 0, 1, 1, 0, 0, 0],
+                [1, 1, 1, 1, 1, 1, 1]
+            ];
+            const digit2 = [
+                [0, 1, 1, 1, 1, 1, 0],
+                [1, 1, 0, 0, 0, 1, 1],
+                [0, 0, 0, 0, 0, 1, 1],
+                [0, 0, 0, 0, 1, 1, 0],
+                [0, 0, 1, 1, 1, 0, 0],
+                [0, 1, 1, 0, 0, 0, 0],
+                [1, 1, 0, 0, 0, 0, 0],
+                [1, 1, 0, 0, 0, 0, 0],
+                [1, 1, 1, 1, 1, 1, 1]
+            ];
+            const digit3 = [
+                [0, 1, 1, 1, 1, 1, 0],
+                [1, 1, 0, 0, 0, 1, 1],
+                [0, 0, 0, 0, 0, 1, 1],
+                [0, 0, 0, 0, 1, 1, 0],
+                [0, 0, 1, 1, 1, 0, 0],
+                [0, 0, 0, 0, 1, 1, 0],
+                [0, 0, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [0, 1, 1, 1, 1, 1, 0]
+            ];
+            const letterG = [
+                [0, 1, 1, 1, 1, 1, 0],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 0, 0],
+                [1, 1, 0, 0, 0, 0, 0],
+                [1, 1, 0, 1, 1, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [0, 1, 1, 1, 1, 1, 0]
+            ];
+            const letterO = [
+                [0, 1, 1, 1, 1, 1, 0],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [1, 1, 0, 0, 0, 1, 1],
+                [0, 1, 1, 1, 1, 1, 0]
+            ];
+
+            const blockSize = 8;
+            let pattern = null;
+            let color = 'rgba(255, 255, 255, 0.95)';
+
+            if (elapsed < 1) {
+                pattern = digit3;
+            } else if (elapsed < 2) {
+                pattern = digit2;
+            } else if (elapsed < 3) {
+                pattern = digit1;
+            } else if (elapsed < 4) {
+                color = 'rgba(52, 199, 89, 0.95)';
+                // Draw "GO" - two letters side by side
+                const letterSpacing = 10;
+                const totalWidth = 7 * blockSize * 2 + letterSpacing;
+                const startX = (WIDTH - totalWidth) / 2;
+                // Position between top of screen and top of blocks (blocks start at Y=120)
+                const topBlockY = 120;
+                const startY = (topBlockY - 9 * blockSize) / 2;
+
+                // Draw G
+                for (let row = 0; row < 9; row++) {
+                    for (let col = 0; col < 7; col++) {
+                        if (letterG[row][col]) {
+                            ctx.fillStyle = color;
+                            ctx.fillRect(
+                                startX + col * blockSize,
+                                startY + row * blockSize,
+                                blockSize - 1,
+                                blockSize - 1
+                            );
+                        }
+                    }
+                }
+
+                // Draw O
+                for (let row = 0; row < 9; row++) {
+                    for (let col = 0; col < 7; col++) {
+                        if (letterO[row][col]) {
+                            ctx.fillStyle = color;
+                            ctx.fillRect(
+                                startX + 7 * blockSize + letterSpacing + col * blockSize,
+                                startY + row * blockSize,
+                                blockSize - 1,
+                                blockSize - 1
+                            );
+                        }
+                    }
+                }
+            } else {
+                // Countdown just ended - reset ball pattern timer
+                if (gameState.countdownActive) {
+                    gameState.ballPatternStartTime = Date.now();
+                }
+                gameState.countdownActive = false;
+            }
+
+            // Draw single digit (1, 2, or 3)
+            if (pattern) {
+                const startX = (WIDTH - 7 * blockSize) / 2;
+                // Position between top of screen and top of blocks (blocks start at Y=120)
+                const topBlockY = 120;
+                const startY = (topBlockY - 9 * blockSize) / 2;
+
+                for (let row = 0; row < 9; row++) {
+                    for (let col = 0; col < 7; col++) {
+                        if (pattern[row][col]) {
+                            ctx.fillStyle = color;
+                            ctx.fillRect(
+                                startX + col * blockSize,
+                                startY + row * blockSize,
+                                blockSize - 1,
+                                blockSize - 1
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Update game
+        function update() {
+            if (gameState.splashScreen) return;
+
+            if (gameState.winnerScreen) {
+                updateWinnerScreen();
+                return;
+            }
+
+            if (gameState.gameOverScreen) {
+                updateGameOverScreen();
+                return;
+            }
+
+            if (gameState.paused || gameState.gameOver) return;
+
+            // Update falling sub-blocks
+            updateFallingSubBlocks();
+
+            // Update countdown
+            if (gameState.countdownActive) {
+                const elapsed = (Date.now() - gameState.countdownStartTime) / 1000;
+
+                // Update block appearance during first 2 seconds
+                if (elapsed < 2) {
+                    gameState.blockAppearProgress = elapsed / 2;
+                    gameState.blocks.forEach(block => {
+                        block.opacity = gameState.blockAppearProgress;
+                    });
+                } else {
+                    gameState.blocks.forEach(block => {
+                        block.opacity = 1;
+                    });
+                }
+
+                return;
+            }
+
+            // Update ball pattern for level 2
+            updateBallPattern();
+
+            const ball = gameState.ball;
+            const paddle = gameState.paddle;
+
+            // Move ball
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+
+            // Wall collisions
+            if (ball.x - ball.radius < 0 || ball.x + ball.radius > WIDTH) {
+                ball.vx *= -1;
+                ball.x = Math.max(ball.radius, Math.min(WIDTH - ball.radius, ball.x));
+            }
+            if (ball.y - ball.radius < 0) {
+                ball.vy *= -1;
+                ball.y = ball.radius;
+            }
+
+            // Paddle collision
+            if (ball.vy > 0 &&
+                ball.y + ball.radius > paddle.y &&
+                ball.y - ball.radius < paddle.y + paddle.height &&
+                ball.x > paddle.x &&
+                ball.x < paddle.x + paddle.width) {
+                ball.vy *= -1;
+                const hitPos = (ball.x - paddle.x) / paddle.width;
+                ball.vx = (hitPos - 0.5) * 8;
+            }
+
+            // Block collision
+            for (let i = gameState.blocks.length - 1; i >= 0; i--) {
+                const block = gameState.blocks[i];
+
+                // Check collision with each sub-block for level 3
+                if (gameState.level === 3) {
+                    const smallBlockWidth = block.width / 2;
+                    const smallBlockHeight = block.height / 2;
+                    let hitDetected = false;
+
+                    for (let row = 0; row < 2; row++) {
+                        for (let col = 0; col < 2; col++) {
+                            const subBlockIndex = row * 2 + col;
+                            if (!block.subBlocks[subBlockIndex]) continue;
+
+                            const subX = block.x + col * smallBlockWidth;
+                            const subY = block.y + row * smallBlockHeight;
+
+                            if (ball.x + ball.radius > subX &&
+                                ball.x - ball.radius < subX + smallBlockWidth &&
+                                ball.y + ball.radius > subY &&
+                                ball.y - ball.radius < subY + smallBlockHeight) {
+
+                                // Determine collision side based on ball position and velocity
+                                const ballCenterX = ball.x;
+                                const ballCenterY = ball.y;
+                                const subCenterX = subX + smallBlockWidth / 2;
+                                const subCenterY = subY + smallBlockHeight / 2;
+
+                                // Calculate overlap on each side
+                                const overlapLeft = (ball.x + ball.radius) - subX;
+                                const overlapRight = (subX + smallBlockWidth) - (ball.x - ball.radius);
+                                const overlapTop = (ball.y + ball.radius) - subY;
+                                const overlapBottom = (subY + smallBlockHeight) - (ball.y - ball.radius);
+
+                                // Find minimum overlap to determine collision side
+                                const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+                                if (minOverlap === overlapLeft || minOverlap === overlapRight) {
+                                    // Horizontal collision
+                                    ball.vx *= -1;
+                                    if (minOverlap === overlapLeft) {
+                                        ball.x = subX - ball.radius;
+                                    } else {
+                                        ball.x = subX + smallBlockWidth + ball.radius;
+                                    }
+                                } else {
+                                    // Vertical collision
+                                    ball.vy *= -1;
+                                    if (minOverlap === overlapTop) {
+                                        ball.y = subY - ball.radius;
+                                    } else {
+                                        ball.y = subY + smallBlockHeight + ball.radius;
+                                    }
+                                }
+
+                                block.subBlocks[subBlockIndex] = false;
+                                block.hits++;
+
+                                if (block.hits >= block.maxHits) {
+                                    gameState.blocks.splice(i, 1);
+                                    gameState.score += 100;
+                                }
+
+                                hitDetected = true;
+                                break;
+                            }
+                        }
+                        if (hitDetected) break;
+                    }
+
+                    if (hitDetected) break; // Exit the entire block loop after hitting a sub-block
+                } else {
+                    // Regular collision for levels 1 and 2
+                    if (ball.x + ball.radius > block.x &&
+                        ball.x - ball.radius < block.x + block.width &&
+                        ball.y + ball.radius > block.y &&
+                        ball.y - ball.radius < block.y + block.height) {
+
+                        const fromLeft = ball.x < block.x;
+                        const fromRight = ball.x > block.x + block.width;
+                        const fromTop = ball.y < block.y;
+                        const fromBottom = ball.y > block.y + block.height;
+
+                        if (fromLeft || fromRight) ball.vx *= -1;
+                        if (fromTop || fromBottom) ball.vy *= -1;
+
+                        block.hits++;
+                        if (block.hits >= block.maxHits) {
+                            // Create explosion effect for level 2
+                            // Create explosion effect for all levels
+                            createExplodingSubBlocks(block);
+                            gameState.blocks.splice(i, 1);
+                            gameState.score += 100;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Speed boost after 25% blocks destroyed
+            const totalBlocks = 20; // 4x5 grid
+            const remainingBlocks = gameState.blocks.length;
+            if (!gameState.speedBoosted && remainingBlocks <= totalBlocks * 0.75) {
+                gameState.speedBoosted = true;
+                ball.vx *= 1.5;
+                ball.vy *= 1.5;
+            }
+
+            // Ball fell
+            if (ball.y > HEIGHT) {
+                gameState.lives--;
+                if (gameState.lives <= 0) {
+                    endGame();
+                } else {
+                    launchBall();
+                    // Apply speed boost if active
+                    if (gameState.speedBoosted) {
+                        gameState.ball.vx *= 1.5;
+                        gameState.ball.vy *= 1.5;
+                    }
+                }
+            }
+
+            // Level complete
+            if (gameState.blocks.length === 0) {
+                if (gameState.level < 3) {
+                    startLevel(gameState.level + 1);
+                } else {
+                    // Winner!
+                    startWinnerScreen();
+                }
+            }
+        }
+
+        function endGame() {
+            gameState.gameOver = true;
+            // Start custom game over sequence
+            startGameOverScreen();
+        }
+
+        function startGameOverScreen() {
+            gameState.gameOverScreen = true;
+            gameState.gameOverStartTime = Date.now();
+            gameState.blackOverlay = 0;
+            gameState.gameOverBlocks = createGameOverBlocks();
+
+        }
+
+        function createGameOverBlocks() {
+            const blockSize = 12; // Increased from 10 to make text larger
+            const blocks = [];
+
+            // Letter patterns
+            const letterG = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 0],
+                [1, 0, 1, 1, 1],
+                [1, 0, 0, 0, 1]
+            ];
+            const letterA = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 1, 1, 1, 1],
+                [1, 0, 0, 0, 1]
+            ];
+            const letterM = [
+                [1, 0, 0, 0, 1],
+                [1, 1, 0, 1, 1],
+                [1, 0, 1, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1]
+            ];
+            const letterE = [
+                [1, 1, 1, 1, 1],
+                [1, 0, 0, 0, 0],
+                [1, 1, 1, 1, 0],
+                [1, 0, 0, 0, 0],
+                [1, 1, 1, 1, 1]
+            ];
+            const letterO = [
+                [0, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 1, 1, 0]
+            ];
+            const letterV = [
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [1, 0, 0, 0, 1],
+                [0, 1, 0, 1, 0],
+                [0, 0, 1, 0, 0]
+            ];
+            const letterR = [
+                [1, 1, 1, 1, 0],
+                [1, 0, 0, 0, 1],
+                [1, 1, 1, 1, 0],
+                [1, 0, 1, 0, 0],
+                [1, 0, 0, 1, 0]
+            ];
+
+            const topWord = [
+                { pattern: letterG },
+                { pattern: letterA },
+                { pattern: letterM },
+                { pattern: letterE }
+            ];
+
+            const bottomWord = [
+                { pattern: letterO },
+                { pattern: letterV },
+                { pattern: letterE },
+                { pattern: letterR }
+            ];
+
+            const letterSpacing = 1;
+            const lineSpacing = 30; // Spacing between GAME and OVER
+
+            const topWordWidth = topWord.length * 5 * blockSize + (topWord.length - 1) * letterSpacing * blockSize;
+            const bottomWordWidth = bottomWord.length * 5 * blockSize + (bottomWord.length - 1) * letterSpacing * blockSize;
+            const totalHeight = 2 * 5 * blockSize + lineSpacing;
+
+            const centerY = HEIGHT / 2;
+            const topWordStartY = centerY - totalHeight / 2 - 20; // Move up by 20px (was 40) to ensure bottom isn't cut off
+            const bottomWordStartY = topWordStartY + 5 * blockSize + lineSpacing;
+
+            // Create blocks for "GAME"
+            const topWordStartX = (WIDTH - topWordWidth) / 2;
+            topWord.forEach((letter, letterIndex) => {
+                const letterX = topWordStartX + letterIndex * (5 * blockSize + letterSpacing * blockSize);
+                for (let row = 0; row < 5; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            const finalY = topWordStartY + row * blockSize;
+                            const finalX = letterX + col * blockSize;
+                            blocks.push({
+                                x: finalX,
+                                y: -Math.random() * 200 - 50,
+                                vx: 0,
+                                vy: 0,
+                                finalX: finalX,
+                                finalY: finalY,
+                                width: blockSize,
+                                height: blockSize,
+                                settled: false,
+                                dropDelay: letterIndex * 0.3 + Math.random() * 0.4,
+                                hasDropped: false
+                            });
+                        }
+                    }
+                }
+            });
+
+            // Create blocks for "OVER"
+            const bottomWordStartX = (WIDTH - bottomWordWidth) / 2;
+            bottomWord.forEach((letter, letterIndex) => {
+                const letterX = bottomWordStartX + letterIndex * (5 * blockSize + letterSpacing * blockSize);
+                for (let row = 0; row < 5; row++) {
+                    for (let col = 0; col < 5; col++) {
+                        if (letter.pattern[row][col]) {
+                            const finalY = bottomWordStartY + row * blockSize;
+                            const finalX = letterX + col * blockSize;
+                            blocks.push({
+                                x: finalX,
+                                y: -Math.random() * 200 - 50,
+                                vx: 0,
+                                vy: 0,
+                                finalX: finalX,
+                                finalY: finalY,
+                                width: blockSize,
+                                height: blockSize,
+                                settled: false,
+                                dropDelay: (4 + letterIndex) * 0.3 + Math.random() * 0.4,
+                                hasDropped: false
+                            });
+                        }
+                    }
+                }
+            });
+
+            return blocks;
+        }
+
+        function updateGameOverScreen() {
+            const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+
+            // Fade to black over 2 seconds
+            if (elapsed < 2) {
+                gameState.blackOverlay = elapsed / 2;
+            } else {
+                gameState.blackOverlay = 1;
+            }
+
+            // Drop blocks after 2 seconds
+            if (elapsed >= 2) {
+                const dropElapsed = elapsed - 2;
+                const gravity = 0.5;
+
+                gameState.gameOverBlocks.forEach(block => {
+                    if (!block.hasDropped && dropElapsed >= block.dropDelay) {
+                        block.hasDropped = true;
+                    }
+
+                    if (block.hasDropped && !block.settled) {
+                        block.vy += gravity;
+                        block.y += block.vy;
+                        block.x += block.vx;
+
+                        if (block.y >= block.finalY) {
+                            block.y = block.finalY;
+                            block.vy = 0;
+                            block.vx = 0;
+                            block.settled = true;
+                        }
+                    }
+                });
+            }
+        }
+
+        function drawWinnerTrophy() {
+            const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+
+            // Only start showing after 6 seconds (when text has settled)
+            if (elapsed < 6) return;
+
+            // Fade in over 1 second
+            const opacity = Math.min(1, elapsed - 6);
+
+            const blockSize = 5; // 5px blocks -> 20x20 grid = 100x100px trophy
+
+            // 20x20 Trophy Pattern
+            // 1 = Gold (Trophy body)
+            // 2 = Dark Gold (Trophy details/shading)
+            // 0 = Empty
+            const pattern = [
+                [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+                [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0], // Handles
+                [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+                [1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1],
+                [1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1],
+                [0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0],
+                [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
+                [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0], // Base
+                [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]
+            ];
+
+            const trophyWidth = 20 * blockSize;
+            const startX = (WIDTH - trophyWidth) / 2;
+            const startY = HEIGHT / 2 - 245; // Same position as game over heart
+
+            ctx.save();
+            ctx.globalAlpha = opacity;
+
+            for (let r = 0; r < 20; r++) {
+                for (let c = 0; c < 20; c++) {
+                    const val = pattern[r][c];
+                    if (val > 0) {
+                        const x = startX + c * blockSize;
+                        const y = startY + r * blockSize;
+
+                        if (val === 1) {
+                            ctx.fillStyle = '#FFD700'; // Gold
+                        } else if (val === 2) {
+                            ctx.fillStyle = '#DAA520'; // Dark gold for shading
+                        }
+
+                        ctx.fillRect(x, y, blockSize, blockSize);
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function drawGameOverHeart() {
+            const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+
+            // Only start showing after 6 seconds (when text has settled)
+            if (elapsed < 6) return;
+
+            // Fade in over 1 second
+            const opacity = Math.min(1, elapsed - 6);
+
+            const blockSize = 5; // 5px blocks -> 20x20 grid = 100x100px heart
+
+            // 20x20 Heart Pattern
+            // 1 = Red (Heart)
+            // 2 = Black (Eyes/Mouth)
+            // 0 = Empty
+            const pattern = [
+                [0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0],
+                [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1],
+                [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+                [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                [1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1], // Eyes start
+                [1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1],
+                [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1],
+                [1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1],
+                [1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1], // Eyes end
+                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+                [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1], // Mouth
+                [0, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1], // Frown
+                [0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+                [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0],
+                [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0],
+                [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0],
+                [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+            ];
+
+            const heartWidth = 20 * blockSize;
+            const startX = (WIDTH - heartWidth) / 2;
+            const startY = HEIGHT / 2 - 245; // Position well above the text (text starts at -100)
+
+            ctx.save();
+            ctx.globalAlpha = opacity;
+
+            for (let r = 0; r < 20; r++) {
+                for (let c = 0; c < 20; c++) {
+                    const val = pattern[r][c];
+                    if (val > 0) {
+                        const x = startX + c * blockSize;
+                        const y = startY + r * blockSize;
+
+                        if (val === 1) {
+                            ctx.fillStyle = '#ff3b30'; // Red
+                        } else if (val === 2) {
+                            ctx.fillStyle = '#ffffff'; // White for eyes/mouth
+                        }
+
+                        ctx.fillRect(x, y, blockSize, blockSize);
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function drawGameOverScreen() {
+            const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+
+            // Draw black overlay
+            ctx.fillStyle = `rgba(0, 0, 0, ${gameState.blackOverlay})`;
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+            // Draw falling/settled blocks
+            gameState.gameOverBlocks.forEach(block => {
+                if (block.hasDropped) {
+                    // Calculate color: White -> Red
+                    // Interpolate based on distance to finalY (approximate)
+                    let progress = 0;
+                    if (block.settled) {
+                        progress = 1;
+                    } else {
+                        // Rough estimate: startY is around -100, finalY around HEIGHT/2
+                        // Let's just use time since dropped for a smooth transition
+                        // Or distance: 
+                        const dist = Math.abs(block.y - block.finalY);
+                        // Max dist is roughly HEIGHT/2 + 100 ~ 600
+                        progress = Math.max(0, 1 - (dist / 600));
+                        // Make it turn red faster as it gets closer
+                        progress = Math.pow(progress, 4);
+                    }
+
+                    // White: 255, 255, 255
+                    // Red: 255, 59, 48
+                    const r = 255;
+                    const g = Math.floor(255 * (1 - progress) + 59 * progress);
+                    const b = Math.floor(255 * (1 - progress) + 48 * progress);
+
+                    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(block.x, block.y, block.width, block.height);
+                }
+            });
+
+            // Draw Score and Play Again after blocks settle (approx 7s)
+            if (elapsed > 7) {
+                const uiBlockSize = 3;
+                const bottomY = HEIGHT - 30;
+
+                // Score Animation: Black -> Dark Grey -> Flash Medium/Dark Grey
+                // Fade in over 2s (7s to 9s)
+                let scoreColor;
+                if (elapsed < 9) {
+                    const fade = (elapsed - 7) / 2;
+                    // Black (0,0,0) to Dark Grey (50,50,50)
+                    const val = Math.floor(50 * fade);
+                    scoreColor = `rgb(${val}, ${val}, ${val})`;
+                } else {
+                    // Flash loop every 1s
+                    const flash = Math.floor(elapsed * 2) % 2;
+                    // Medium Grey (100,100,100) <-> Dark Grey (50,50,50)
+                    const val = flash === 0 ? 50 : 100;
+                    scoreColor = `rgb(${val}, ${val}, ${val})`;
+                }
+
+                drawBlockText(`SCORE:${gameState.score}`, 20, bottomY, uiBlockSize, scoreColor);
+
+                // Play Again Button (moved left by 70px, so WIDTH - 170)
+                // Draw "PLAY" in Blue, "AGAIN" in Green
+                let cursorX = WIDTH - 170;
+                cursorX = drawBlockText("PLAY", cursorX, bottomY, uiBlockSize, '#007aff');
+                cursorX = drawBlockText(" ", cursorX, bottomY, uiBlockSize, '#fff');
+                drawBlockText("AGAIN", cursorX, bottomY, uiBlockSize, '#34c759');
+            }
+
+            // Draw sad heart
+            drawGameOverHeart();
+        }
+
+        // Draw everything
+        function draw() {
+            ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+            // Show splash screen if active
+            if (gameState.splashScreen) {
+                drawSplashScreen();
+                return;
+            }
+
+            // Background gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+            gradient.addColorStop(0, '#667eea');
+            gradient.addColorStop(1, '#764ba2');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+            // Draw level 1 background image (no effects, full opacity)
+            if (gameState.level === 1 && !gameState.winnerScreen && !gameState.gameOverScreen) {
+                if (level1Background.complete && level1Background.width > 0) {
+                    ctx.drawImage(level1Background, 0, 0, WIDTH, HEIGHT);
+                }
+            }
+
+            // Draw level 2 background image (no effects, full opacity)
+            if (gameState.level === 2 && !gameState.winnerScreen && !gameState.gameOverScreen) {
+                if (level2Background.complete && level2Background.width > 0) {
+                    ctx.drawImage(level2Background, 0, 0, WIDTH, HEIGHT);
+                }
+            }
+
+            // Draw level 3 background image (no effects, full opacity)
+            if (gameState.level === 3 && !gameState.winnerScreen && !gameState.gameOverScreen) {
+                if (level3Background.complete && level3Background.width > 0) {
+                    ctx.drawImage(level3Background, 0, 0, WIDTH, HEIGHT);
+                }
+            }
+
+            if (gameState.winnerScreen) {
+                drawWinnerScreen();
+                return;
+            }
+
+            if (gameState.gameOverScreen) {
+                drawGameOverScreen();
+                return;
+            }
+
+            drawBlocks();
+            drawFallingSubBlocks();
+
+            // Draw ball pattern for level 2 and 3 camouflage effect
+            if ((gameState.level === 2 || gameState.level === 3) && gameState.ballPatternActive) {
+                drawBallPattern();
+            }
+
+            drawPaddle();
+            drawBall();
+            drawUI();
+
+            if (gameState.countdownActive) {
+                drawCountdown();
+            }
+        }
+
+        // Game loop
+        function gameLoop() {
+            update();
+            draw();
+            updatePauseButtonOpacity();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Mouse/Touch controls
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // Handle cursor pointer for links
+            let cursor = 'default';
+
+            // Check Winner Screen "PLAY AGAIN"
+            if (gameState.winnerScreen) {
+                const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+                if (elapsed > 7) {
+                    const blockSize = 2.5;
+                    const letterSpacing = blockSize;
+                    const word1Width = 4 * 5 * blockSize + 3 * letterSpacing;
+                    const word2Width = 5 * 5 * blockSize + 4 * letterSpacing;
+                    const lineSpacing = 8;
+                    const totalHeight = 2 * 7 * blockSize + lineSpacing;
+                    const centerY = HEIGHT * 0.75;
+                    const word1StartY = centerY - totalHeight / 2;
+                    const word1StartX = (WIDTH - word1Width) / 2;
+                    const word2StartX = (WIDTH - word2Width) / 2;
+
+                    const inWord1 = x >= word1StartX && x <= word1StartX + word1Width &&
+                        y >= word1StartY && y <= word1StartY + 7 * blockSize;
+                    const word2StartY = word1StartY + 7 * blockSize + lineSpacing;
+                    const inWord2 = x >= word2StartX && x <= word2StartX + word2Width &&
+                        y >= word2StartY && y <= word2StartY + 7 * blockSize;
+
+                    if (inWord1 || inWord2) cursor = 'pointer';
+                }
+            }
+            // Check Game Over Screen "PLAY AGAIN"
+            else if (gameState.gameOverScreen) {
+                const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+                if (elapsed > 7) {
+                    const bottomY = HEIGHT - 30;
+                    // Approx width of "PLAY AGAIN" (10 chars * 3 cols * 3px + spacing) ~ 100px
+                    // Position is WIDTH - 170
+                    if (x > WIDTH - 190 && y > bottomY - 10 && y < bottomY + 30) {
+                        cursor = 'pointer';
+                    }
+                }
+            }
+            // Check Pause Button
+            else if (!gameState.gameOver) {
+                const bottomY = HEIGHT - 30;
+                if (x > WIDTH - 120 && y > bottomY - 10 && y < bottomY + 30) {
+                    cursor = 'pointer';
+                }
+            }
+
+            canvas.style.cursor = cursor;
+
+            if (gameState.gameOver) return;
+            gameState.paddle.x = Math.max(0, Math.min(WIDTH - gameState.paddle.width, x - gameState.paddle.width / 2));
+        });
+
+        // Click detection for PAUSE and PLAY AGAIN
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            // Splash Screen Click
+            if (gameState.splashScreen) {
+                gameState.splashScreen = false;
+                gameState.countdownStartTime = Date.now(); // Reset countdown start
+                return;
+            }
+
+            // Check Pause Button (Bottom Right)
+            if (!gameState.gameOver && !gameState.winnerScreen && !gameState.gameOverScreen) {
+                const bottomY = HEIGHT - 30;
+                // Approx area for PAUSE text
+                if (clickX > WIDTH - 120 && clickY > bottomY - 10 && clickY < bottomY + 30) {
+                    gameState.paused = !gameState.paused;
+                    return;
+                }
+            }
+
+            if (gameState.winnerScreen) {
+                const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+                if (elapsed > 7) {
+                    // ... (existing winner screen click logic) ...
+                    // Get click coordinates relative to canvas (already calc above)
+
+                    // Calculate "PLAY AGAIN" text bounds
+                    const blockSize = 2.5; // Half size
+                    const letterSpacing = blockSize;
+                    const word1Width = 4 * 5 * blockSize + 3 * letterSpacing; // PLAY
+                    const word2Width = 5 * 5 * blockSize + 4 * letterSpacing; // AGAIN
+                    const maxWidth = Math.max(word1Width, word2Width);
+                    const lineSpacing = 8;
+                    const totalHeight = 2 * 7 * blockSize + lineSpacing;
+
+                    const centerY = HEIGHT * 0.75;
+                    const word1StartY = centerY - totalHeight / 2;
+                    const word2StartY = word1StartY + 7 * blockSize + lineSpacing;
+
+                    // Check if click is within either word's bounds
+                    const word1StartX = (WIDTH - word1Width) / 2;
+                    const word2StartX = (WIDTH - word2Width) / 2;
+
+                    const inWord1 = clickX >= word1StartX && clickX <= word1StartX + word1Width &&
+                        clickY >= word1StartY && clickY <= word1StartY + 7 * blockSize;
+
+                    const inWord2 = clickX >= word2StartX && clickX <= word2StartX + word2Width &&
+                        clickY >= word2StartY && clickY <= word2StartY + 7 * blockSize;
+
+                    if (inWord1 || inWord2) {
+                        // Reset and start new game
+                        initGame();
+                    }
+                }
+            }
+
+            // Game Over Screen Click (Play Again at bottom right)
+            if (gameState.gameOverScreen) {
+                const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+                if (elapsed > 7) {
+                    const bottomY = HEIGHT - 30;
+                    // Check if click is in bottom right area (adjusted for new position)
+                    if (clickX > WIDTH - 190 && clickY > bottomY - 10 && clickY < bottomY + 30) {
+                        initGame();
+                    }
+                }
+            }
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (gameState.gameOver) return;
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const x = e.touches[0].clientX - rect.left;
+            gameState.paddle.x = Math.max(0, Math.min(WIDTH - gameState.paddle.width, x - gameState.paddle.width / 2));
+        }, { passive: false });
+
+        // Touch event for splash screen and game interactions
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const touchX = e.touches[0].clientX - rect.left;
+            const touchY = e.touches[0].clientY - rect.top;
+
+            // Splash Screen Touch
+            if (gameState.splashScreen) {
+                gameState.splashScreen = false;
+                gameState.countdownStartTime = Date.now();
+                return;
+            }
+
+            // Handle other touch interactions (same as click logic)
+            // Check Pause Button
+            if (!gameState.gameOver && !gameState.winnerScreen && !gameState.gameOverScreen) {
+                const bottomY = HEIGHT - 30;
+                if (touchX > WIDTH - 120 && touchY > bottomY - 10 && touchY < bottomY + 30) {
+                    gameState.paused = !gameState.paused;
+                    return;
+                }
+            }
+
+            // Winner Screen Touch
+            if (gameState.winnerScreen) {
+                const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+                if (elapsed > 7) {
+                    const blockSize = 2.5;
+                    const letterSpacing = blockSize;
+                    const word1Width = 4 * 5 * blockSize + 3 * letterSpacing;
+                    const word2Width = 5 * 5 * blockSize + 4 * letterSpacing;
+                    const lineSpacing = 8;
+                    const totalHeight = 2 * 7 * blockSize + lineSpacing;
+                    const centerY = HEIGHT * 0.75;
+                    const word1StartY = centerY - totalHeight / 2;
+                    const word1StartX = (WIDTH - word1Width) / 2;
+                    const word2StartX = (WIDTH - word2Width) / 2;
+
+                    const inWord1 = touchX >= word1StartX && touchX <= word1StartX + word1Width &&
+                        touchY >= word1StartY && touchY <= word1StartY + 7 * blockSize;
+                    const word2StartY = word1StartY + 7 * blockSize + lineSpacing;
+                    const inWord2 = touchX >= word2StartX && touchX <= word2StartX + word2Width &&
+                        touchY >= word2StartY && touchY <= word2StartY + 7 * blockSize;
+
+                    if (inWord1 || inWord2) {
+                        initGame();
+                    }
+                }
+            }
+
+            // Game Over Screen Touch
+            if (gameState.gameOverScreen) {
+                const elapsed = (Date.now() - gameState.gameOverStartTime) / 1000;
+                if (elapsed > 7) {
+                    const bottomY = HEIGHT - 30;
+                    if (touchX > WIDTH - 190 && touchY > bottomY - 10 && touchY < bottomY + 30) {
+                        initGame();
+                    }
+                }
+            }
+        }, { passive: false });
+
+        // Pause button
+        pauseBtn.addEventListener('click', () => {
+            if (gameState.winnerScreen) return; // Disable during winner screen
+            gameState.paused = !gameState.paused;
+            pauseBtn.textContent = gameState.paused ? 'Resume' : 'Pause';
+        });
+
+        // Update pause button opacity based on winner screen
+        function updatePauseButtonOpacity() {
+            if (gameState.winnerScreen) {
+                const elapsed = (Date.now() - gameState.winnerStartTime) / 1000;
+                const opacity = Math.max(0, 1 - elapsed / 3);
+                pauseBtn.style.opacity = opacity;
+                if (opacity === 0) {
+                    pauseBtn.style.pointerEvents = 'none';
+                }
+            } else {
+                pauseBtn.style.opacity = 1;
+                pauseBtn.style.pointerEvents = 'auto';
+            }
+        }
+
+        // Restart button
+        restartBtn.addEventListener('click', () => {
+            initGame();
+        });
+
+        // Window resize handler for responsive design
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                // Update canvas dimensions
+                dimensions = getCanvasDimensions();
+                const oldWidth = WIDTH;
+                const oldHeight = HEIGHT;
+                WIDTH = dimensions.width;
+                HEIGHT = dimensions.height;
+                canvas.width = WIDTH;
+                canvas.height = HEIGHT;
+
+                // Only reinitialize if dimensions actually changed significantly
+                if (Math.abs(oldWidth - WIDTH) > 10 || Math.abs(oldHeight - HEIGHT) > 10) {
+                    // Preserve game state but reinitialize positions
+                    const currentLevel = gameState.level;
+                    const currentScore = gameState.score;
+                    const currentLives = gameState.lives;
+                    const wasInSplash = gameState.splashScreen;
+                    const wasWinner = gameState.winnerScreen;
+                    const wasGameOver = gameState.gameOverScreen;
+
+                    if (!wasInSplash && !wasWinner && !wasGameOver) {
+                        initGame();
+                        gameState.level = currentLevel;
+                        gameState.score = currentScore;
+                        gameState.lives = currentLives;
+                        gameState.blocks = createBlocks(currentLevel);
+                    } else if (wasInSplash) {
+                        // Just update splash screen
+                        gameState.splashScreen = true;
+                    }
+                }
+            }, 250); // Debounce resize events
+        });
+
+        // Keyboard controls
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' || e.key === 'p' || e.key === 'P') {
+                e.preventDefault();
+                gameState.paused = !gameState.paused;
+                pauseBtn.textContent = gameState.paused ? 'Resume' : 'Pause';
+            }
+        });
+
+        // Start game
+        initGame();
+        gameLoop();
+    </script>
+
+    <!-- Service Worker Registration -->
+    <script>
+        // Register service worker for PWA functionality
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./service-worker.js')
+                    .then((registration) => {
+                        console.log('Service Worker registered successfully:', registration.scope);
+                    })
+                    .catch((error) => {
+                        console.log('Service Worker registration failed:', error);
+                    });
+            });
+        }
+    </script>
+</body>
+
+</html>
